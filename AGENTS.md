@@ -80,4 +80,5 @@ Docs are part of the change, not a follow-up.
   commit message.
 - Don't commit generated files, local data, virtual environments or build output.
 - Keep personal information, internal hostnames and links to private chat
-  sessions out of commits and PR descriptions.
+  sessions (such as `Claude-Session:` lines) out of commits, PR descriptions
+  and comments.
