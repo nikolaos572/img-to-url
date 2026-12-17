@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "img-to-url"
 version = "0.1.0"
 description = "Paste or upload an image, get a direct URL to share."
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.37",

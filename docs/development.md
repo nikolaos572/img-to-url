@@ -1,6 +1,6 @@
 # Development and testing
 
-Requires Python 3.12 or newer.
+Requires Python 3.14 or newer.
 
 ## Run locally
 
