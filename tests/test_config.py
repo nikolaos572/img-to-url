@@ -27,6 +27,8 @@ def test_defaults():
     # No SESSION_SECRET: left empty so create_app() uses a random per-install
     # key instead of one derived from the password alone.
     assert settings.session_secret == ""
+    # No API_TOKEN: only a logged-in session can upload.
+    assert settings.api_token == ""
 
 
 def test_base_url_default_and_trailing_slash_stripped():
@@ -180,6 +182,33 @@ def test_custom_session_secret():
         {"APP_PASSWORD": "pw", "SESSION_SECRET": "my-secret"}
     )
     assert settings.session_secret == "my-secret"
+
+
+def test_api_token():
+    token = "a" * 64
+    settings = Settings.from_env({"APP_PASSWORD": "pw", "API_TOKEN": f"  {token}\n"})
+    assert settings.api_token == token
+    # Punctuation is fine, and 32 characters is just long enough.
+    mixed = "Ab1-_.~!" * 4
+    assert Settings.from_env({"APP_PASSWORD": "pw", "API_TOKEN": mixed}).api_token == mixed
+    # Blank means off, like unset.
+    assert Settings.from_env({"APP_PASSWORD": "pw", "API_TOKEN": "   "}).api_token == ""
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "a" * 31,  # too short to be safe from guessing
+        "short",
+        "a" * 20 + " " + "a" * 20,  # a space inside
+        "a" * 40 + "\u00e9",  # not ASCII: can't be sent in a header as is
+    ],
+)
+def test_invalid_api_token_raises(raw):
+    with pytest.raises(ConfigError, match="API_TOKEN must be at least 32") as exc:
+        Settings.from_env({"APP_PASSWORD": "pw", "API_TOKEN": raw})
+    # The error must not print the (possibly real) token into the logs.
+    assert raw.strip() not in str(exc.value)
 
 
 def test_site_name():

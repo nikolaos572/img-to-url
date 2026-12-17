@@ -1,4 +1,4 @@
-"""Password login and signed session cookies.
+"""Password login, signed session cookies and the optional upload token.
 
 The cookie holds an expiry timestamp and a random session id, signed with
 HMAC-SHA256, so any uvicorn worker can validate it without a session table.
@@ -114,6 +114,20 @@ def current_session(request: Request, settings: Settings) -> Session | None:
 
 def is_authenticated(request: Request, settings: Settings) -> bool:
     return current_session(request, settings) is not None
+
+
+def has_upload_token(request: Request, settings: Settings) -> bool:
+    """Whether the request sends API_TOKEN as "Authorization: Bearer <token>".
+
+    Always False while API_TOKEN is unset. Only /upload accepts it, so a
+    leaked token can't open the admin panel or delete images.
+    """
+    if not settings.api_token:
+        return False
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer":
+        return False
+    return hmac.compare_digest(token.strip().encode(), settings.api_token.encode())
 
 
 def set_session_cookie(response: Response, settings: Settings) -> None:

@@ -85,7 +85,8 @@ class SameOriginMiddleware:
     don't stop) or the app was opened at an address other than BASE_URL. It
     is refused before authentication and before the body is read. Requests
     without the header don't come from a browser (curl, scripts), so no
-    other site can forge them; they pass and still need a session cookie.
+    other site can forge them; they pass and still need a session cookie
+    (or, for /upload, the upload token).
     """
 
     def __init__(
@@ -267,10 +268,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/upload", include_in_schema=False)
     async def upload(request: Request):
-        # Check the session before touching the body. Declaring the file as
-        # an endpoint parameter would make FastAPI receive and spool the
-        # whole upload first — for anonymous clients too.
-        if not auth.is_authenticated(request, settings):
+        # Check the session or upload token before touching the body.
+        # Declaring the file as an endpoint parameter would make FastAPI
+        # receive and spool the whole upload first — for anonymous clients too.
+        if not (
+            auth.is_authenticated(request, settings)
+            or auth.has_upload_token(request, settings)
+        ):
             return JSONResponse({"detail": "Not authenticated."}, status_code=401)
 
         async with request.form() as form:
