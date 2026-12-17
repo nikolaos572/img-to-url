@@ -16,7 +16,7 @@ chats and platforms that don't accept file or image attachments.
 - **No browser caching of images by default**, so deleted images disappear right away; opt in with `IMG_CACHE_MINUTES`.
 - **Light on small VMs**: one uvicorn worker by default, parallel uploads don't block it, and at most two images are re-encoded at a time.
 
-Built with **Python 3.12, FastAPI, uvicorn and SQLite (WAL)**. No config files — everything arrives as environment variables.
+Built with **Python 3.14, FastAPI, uvicorn and SQLite (WAL)**. No config files — everything arrives as environment variables.
 
 ## Run it
 

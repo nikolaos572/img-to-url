@@ -40,7 +40,7 @@ newer versions, change a range in `pyproject.toml` if needed and regenerate
 the list inside the same Python image the Dockerfile uses:
 
 ```bash
-docker run --rm -v "$PWD":/src:ro python:3.12-slim sh -c '
+docker run --rm -v "$PWD":/src:ro python:3.14-slim sh -c '
   mkdir /tmp/p && cp -r /src/pyproject.toml /src/app /tmp/p &&
   pip install -q --disable-pip-version-check --root-user-action=ignore /tmp/p &&
   { grep "^#" /src/requirements.txt; pip freeze --exclude img-to-url; }' > requirements.new
