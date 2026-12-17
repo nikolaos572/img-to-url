@@ -9,6 +9,7 @@ chats and platforms that don't accept file or image attachments.
 - **Only the picture is shared**: every upload is re-encoded, so links serve no GPS location, camera or phone details, capture time, comments or any other metadata. Photos stay upright and keep their colors, transparency and animation.
 - **Direct links** like `https://images.example.com/image-<16 hex>-<16 hex>.png` — public, no login needed to view, auto-selected so you can just press **Ctrl+C** (plus a *Copy URL* button). Deleted or unknown links show a plain *404 Not Found* page.
 - **Login-gated uploads & admin**: a single `user` account whose password comes from an environment variable; a signed session cookie keeps you logged in for 30 days or until you log out. Log in at `/login` — visitors who aren't logged in get the plain *404 Not Found* page at the bare hostname instead of a redirect to the login form.
+- **API token for uploads**: an optional upload-only token (`API_TOKEN`) lets scripts upload without logging in.
 - **Admin panel**: total image count and disk usage, paginated list (10 per page, newest first) with size, date, *Copy* and *Delete* buttons, plus a *Clear all* button.
 - **Dark mode** that follows each visitor's browser / OS setting automatically.
 - **Expiration**: optionally delete images older than `IMG_EXPIRATION_HOURS` (a daily 05:00 cleanup job).
@@ -57,6 +58,27 @@ and paste an image. While logged out, the address itself only shows a
 
 `APP_PASSWORD` is the only required variable. `--restart unless-stopped`
 starts the app again after a crash or a reboot, so shared links keep working.
+
+## Uploading with an API token
+
+To upload without logging in, create a token and pass it to the container:
+
+```bash
+openssl rand -hex 32
+```
+
+Add `-e API_TOKEN='<that token>'` to `docker run`, then send uploads as a
+form field named `file` with the token in an `Authorization` header:
+
+```bash
+curl -H 'Authorization: Bearer <that token>' -F 'file=@photo.jpg' https://images.example.com/upload
+```
+
+The answer is JSON such as `{"url": "https://images.example.com/image-….jpg", ...}`;
+on errors it has a `detail` message instead.
+
+The token only allows uploads and never expires: change or remove it and
+restart the container to revoke it.
 
 ## Documentation
 
