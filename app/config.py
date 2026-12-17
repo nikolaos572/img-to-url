@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import math
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -17,6 +18,10 @@ DEFAULT_SITE_NAME = "img-to-url"
 
 #: Session cookies stay valid for this many days (requirement: ~30 days).
 SESSION_DAYS = 30
+
+#: API_TOKEN never expires and logins aren't rate-limited, so it must be too
+#: long to guess; `openssl rand -hex 32` gives 64 characters.
+API_TOKEN_MIN_LENGTH = 32
 
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
@@ -69,6 +74,9 @@ class Settings:
     #: FORWARDED_ALLOW_IPS, normalized; uvicorn reads the variable itself.
     #: "" when unset: forwarded headers are ignored.
     forwarded_allow_ips: str = ""
+    #: API_TOKEN: lets scripts upload with "Authorization: Bearer <token>".
+    #: "" when unset: only a logged-in session can upload.
+    api_token: str = ""
 
     @property
     def brand_mark(self) -> str:
@@ -137,6 +145,7 @@ class Settings:
 
         site_name = env.get("SITE_NAME", "").strip() or DEFAULT_SITE_NAME
         forwarded_allow_ips = _env_trusted_proxies(env)
+        api_token = _env_api_token(env)
 
         return cls(
             password=password,
@@ -150,6 +159,7 @@ class Settings:
             site_name=site_name,
             image_cache_minutes=image_cache_minutes,
             forwarded_allow_ips=forwarded_allow_ips,
+            api_token=api_token,
         )
 
 
@@ -172,6 +182,19 @@ def _env_int(
         top = f" and at most {maximum}" if maximum is not None else ""
         raise ConfigError(f"{name} must be at least {minimum}{top} (got {value}).")
     return value
+
+
+def _env_api_token(env: dict[str, str]) -> str:
+    """Check API_TOKEN: long enough not to be guessed, and only characters
+    that survive being typed into an HTTP header as they are."""
+    token = env.get("API_TOKEN", "").strip()
+    if token and not re.fullmatch(rf"[!-~]{{{API_TOKEN_MIN_LENGTH},}}", token):
+        raise ConfigError(
+            f"API_TOKEN must be at least {API_TOKEN_MIN_LENGTH} characters of "
+            "letters, digits and punctuation, with no spaces; create one with "
+            "`openssl rand -hex 32`."
+        )
+    return token
 
 
 def _env_trusted_proxies(env: dict[str, str]) -> str:

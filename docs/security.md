@@ -6,12 +6,16 @@ page covers what you need to set up yourself and what the app already does.
 ## What you need to do
 
 - **Pick a long password.** There is no built-in rate limiting or brute-force
-  protection on `/login`, and the password is the only credential. Let your
-  reverse proxy (fail2ban, Caddy or nginx limits, etc.) throttle login
-  attempts.
+  protection on `/login`, and the password is the only credential (apart
+  from the upload-only `API_TOKEN`, if you set one). Let your reverse proxy
+  (fail2ban, Caddy or nginx limits, etc.) throttle login attempts.
 - **Use HTTPS.** Put an HTTPS reverse proxy in front of the app so the
   password isn't sent in cleartext. See
   [Configuration](configuration.md#behind-a-reverse-proxy).
+- **Treat `API_TOKEN` like a password**, if you set it. It never expires,
+  and whoever has it can upload images until you change or remove it and
+  restart the container. Generate it (`openssl rand -hex 32`) rather than
+  reusing your password.
 
 ## What the app does
 
@@ -47,8 +51,13 @@ page covers what you need to set up yourself and what the app already does.
   image viewer needs them. Embedding images on other sites isn't affected.
 - Request bodies are capped before anything parses them: uploads at
   `IMG_MAX_SIZE` plus a little multipart overhead, every other form at 64 KB.
-  `/upload` also checks the session *before* reading the body, so anonymous
-  clients can't make the server buffer or spool data to disk.
+  `/upload` also checks the session or upload token *before* reading the
+  body, so anonymous clients can't make the server buffer or spool data to
+  disk.
+- The optional **upload token** (`API_TOKEN`) is off unless set, must be at
+  least 32 characters, and is compared in constant time. It is accepted only
+  by `/upload`, as `Authorization: Bearer <token>`: it doesn't log you in,
+  open the admin panel or delete anything.
 - Session cookies are `HttpOnly`, `SameSite=Lax`, `Secure` when `BASE_URL` is
   https, and signed with HMAC-SHA256, so every worker validates them without
   a session store. The signing key includes a random per-install secret, so a
@@ -62,7 +71,8 @@ page covers what you need to set up yourself and what the app already does.
   site, including sibling subdomains such as `blog.example.com`, which
   `SameSite=Lax` cookies alone let through. Browsers always send `Origin` on
   POST; requests without it (curl, scripts) can't be forged by a web page,
-  so they're allowed and still need a valid session cookie.
+  so they're allowed and still need a valid session cookie (or, for
+  uploads, the upload token).
 - The container runs as an unprivileged user, UID/GID 61001, not root. The
   number is above the range Linux gives to real accounts (up to 60000), so it
   won't match a host login. That matters if someone ever breaks out of the
@@ -77,7 +87,8 @@ page covers what you need to set up yourself and what the app already does.
   your proxy there, since any address you trust can put whatever it likes in
   the logs. See [Configuration](configuration.md#behind-a-reverse-proxy).
 - Direct image links are public by design (that's the point of the tool).
-  Only uploading and the admin panel require a login.
+  Only uploading and the admin panel require a login (or, for uploads, the
+  `API_TOKEN` if you set one).
 - By default, served images aren't cached at all (`Cache-Control: no-store`),
   so a deleted image is gone for everyone on their next load. If you set
   `IMG_CACHE_MINUTES`, a deleted image may stay visible in a viewer's browser

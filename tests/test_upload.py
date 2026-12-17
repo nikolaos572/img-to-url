@@ -1,12 +1,15 @@
 """Tests for the /upload endpoint (validation, size limits, storage)."""
 
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from app import db
+from app.main import create_app
 
 from .conftest import make_image, make_jpeg, make_png, stored_bytes, upload
 
@@ -221,3 +224,105 @@ class TestUploadStorage:
         settings = auth_client.app.state.settings
         assert list(settings.images_dir.iterdir()) == []
         assert db.count_images(settings.db_path) == 0
+
+
+TOKEN = "0123456789abcdef" * 4
+
+
+def _bearer(token=TOKEN):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _token_upload(client, headers, content=None):
+    return client.post(
+        "/upload",
+        files={"file": ("photo.png", content or make_png(8))},
+        headers=headers,
+        follow_redirects=False,
+    )
+
+
+class TestUploadToken:
+    """API_TOKEN lets scripts upload without logging in, and opens nothing
+    else."""
+
+    @pytest.fixture()
+    def token_client(self, settings):
+        app = create_app(replace(settings, api_token=TOKEN))
+        return TestClient(app, base_url="https://testserver")
+
+    def test_upload_with_token(self, token_client):
+        response = _token_upload(token_client, _bearer())
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["url"] == "https://images.example.com/" + data["filename"]
+        assert token_client.get(f"/{data['filename']}").status_code == 200
+        # No login happens: no session cookie is handed out.
+        assert "set-cookie" not in response.headers
+
+    def test_scheme_is_case_insensitive(self, token_client):
+        headers = {"Authorization": f"bearer {TOKEN}"}
+        assert _token_upload(token_client, headers).status_code == 200
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {},
+            _bearer("wrong" + TOKEN[5:]),
+            _bearer(TOKEN[:-1]),
+            _bearer(""),
+            {"Authorization": TOKEN},  # no scheme
+            {"Authorization": f"Basic {TOKEN}"},
+        ],
+    )
+    def test_missing_or_wrong_token_is_refused(self, token_client, monkeypatch, headers):
+        calls = _spy_on_form_parsing(monkeypatch)
+        response = _token_upload(token_client, headers)
+        assert response.status_code == 401
+        assert response.json()["detail"] == "Not authenticated."
+        # Refused before the body is read, like an anonymous upload.
+        assert calls == []
+        assert list(token_client.app.state.settings.images_dir.iterdir()) == []
+
+    def test_no_token_accepted_while_api_token_is_unset(self, client):
+        # The default settings fixture has no API_TOKEN; an empty bearer
+        # token must not match the empty setting.
+        assert _token_upload(client, _bearer()).status_code == 401
+        assert _token_upload(client, _bearer("")).status_code == 401
+
+    def test_token_opens_nothing_but_upload(self, token_client):
+        filename = _token_upload(token_client, _bearer()).json()["filename"]
+        headers = _bearer()
+
+        assert token_client.get("/", headers=headers).status_code == 404
+        response = token_client.get("/admin", headers=headers, follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers["location"] == "/login"
+        for path, data in [
+            ("/admin/delete", {"filename": filename, "page": "1"}),
+            ("/admin/clear-all", {}),
+        ]:
+            response = token_client.post(
+                path, data=data, headers=headers, follow_redirects=False
+            )
+            assert response.status_code == 303, path
+            assert response.headers["location"] == "/login"
+
+        settings = token_client.app.state.settings
+        assert db.get_image(settings.db_path, filename) is not None
+        assert (settings.images_dir / filename).exists()
+
+    def test_browser_posts_from_other_sites_are_still_refused(self, token_client):
+        # A web page can't add this header to a cross-site request without
+        # CORS, which the app doesn't allow; the Origin check holds anyway.
+        headers = {**_bearer(), "Origin": "https://evil.example"}
+        assert _token_upload(token_client, headers).status_code == 403
+
+    def test_login_still_works_alongside_the_token(self, token_client):
+        response = token_client.post(
+            "/login",
+            data={"username": "user", "password": token_client.app.state.settings.password},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        assert upload(token_client, "a.png", make_png(8)).status_code == 200
